@@ -32,7 +32,18 @@ jobs:
           path.write_text(before.replace(expected, 'return QuantileForecastGenerator(quantiles=[0.1, 0.5, 0.9])'))
           PY
           result=0
-          python -m pytest -q test/torch/model/test_estimators.py::test_tide_quantiles_after_serialization > "$RUNNER_TEMP/mutation.log" 2>&1 || result=$?
+          python -m pytest --color=no --junitxml="$RUNNER_TEMP/mutation.xml" -q test/torch/model/test_estimators.py::test_tide_quantiles_after_serialization > "$RUNNER_TEMP/mutation.log" 2>&1 || result=$?
           cat "$RUNNER_TEMP/mutation.log"
           test "$result" -eq 1
-          grep -F 'assert restored.forecast_keys ==' "$RUNNER_TEMP/mutation.log"
+          python - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          case, = ET.parse(Path(os.environ['RUNNER_TEMP']) / 'mutation.xml').findall('.//testcase')
+          assert case.get('name') == 'test_tide_quantiles_after_serialization'
+          failure = case.find('failure')
+          assert failure is not None
+          message = failure.get('message', '')
+          assert "['0.1', '0.5', '0.9']" in message and "['0.1', '0.6', '0.85']" in message, message
+          print('Confirmed the test failed on the two deliberately relabeled quantiles.')
+          PY
